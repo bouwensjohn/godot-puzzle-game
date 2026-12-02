@@ -180,51 +180,63 @@ func _draw() -> void:
 			draw_line(front_right_center + dust_offset, front_right_center + dust_offset + dust_direction, dust_color, 0.8)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	
-	# forklift main body (U-shaped rear section)
-	# Dark background fill inside U-shape
-	var inner_fill := PackedVector2Array([
-		Vector2(-8, -10), Vector2(-8, 10), Vector2(16, 10), Vector2(16, -10)
-	])
-	draw_colored_polygon(inner_fill, Color8(128, 128, 128))  # Gray fill to match forks
-	
-	# Outer U-shape
-	var outer_body := PackedVector2Array([
-		Vector2(-24, -16), Vector2(-24, 16), Vector2(16, 16), Vector2(16, 10),
-		Vector2(-8, 10), Vector2(-8, -10), Vector2(16, -10), Vector2(16, -16)
-	])
-	draw_colored_polygon(outer_body, Color8(255, 140, 0))  # Orange body
-	draw_polyline(outer_body, Color8(139, 69, 19), 2.0)
-	draw_line(outer_body[-1], outer_body[0], Color8(139, 69, 19), 2.0)
-	
-	# forklift cab (driver section)
-	var cab_pts := PackedVector2Array([
-		Vector2(16, -12), Vector2(16, 12), Vector2(28, 12), Vector2(28, -12)
-	])
-	draw_colored_polygon(cab_pts, Color8(200, 100, 0))  # Darker orange cab
-	draw_polyline(cab_pts, Color8(139, 69, 19), 2.0)
-	draw_line(cab_pts[-1], cab_pts[0], Color8(139, 69, 19), 2.0)
-	
-	# forklift forks (front) - 4 pixels wide each
-	draw_rect(Rect2(Vector2(28, -10), Vector2(16, 4)), Color8(128, 128, 128))  # Left fork
-	draw_rect(Rect2(Vector2(28, 6), Vector2(16, 4)), Color8(128, 128, 128))   # Right fork
-	
-	# wheels (top-down view as rectangles) - bigger rear wheels
-	draw_rect(Rect2(Vector2(-26, -22), Vector2(12, 8)), Color8(64, 64, 64))  # Rear left wheel
-	draw_rect(Rect2(Vector2(-26, 14), Vector2(12, 8)), Color8(64, 64, 64))   # Rear right wheel
-	draw_rect(Rect2(Vector2(14, -16), Vector2(8, 6)), Color8(64, 64, 64))   # Front left wheel
-	draw_rect(Rect2(Vector2(14, 10), Vector2(8, 6)), Color8(64, 64, 64))    # Front right wheel
-	
-	# exhaust smoke when moving
+	_draw_body()
+
+# Cartoon top-down forklift in the Pushy web style: hard shadow, ink outlines,
+# roof cage, and a pair of eyes that blink now and then.
+func _draw_body() -> void:
+	var ink := PushyStyle.INK
+	# Shadow falls down-right in screen space regardless of heading
+	var sh := Vector2(7, 7).rotated(-global_rotation)
+	_round_rect(Rect2(-28 + sh.x, -22 + sh.y, 52, 44), 12, Color(0, 0, 0, 0.28))
+	# forks + mast
+	for y in [-14.0, 8.0]:
+		var fork := Rect2(24, y, 22, 6)
+		draw_rect(fork, Color8(150, 150, 150))
+		draw_rect(fork, ink, false, 2.0)
+	draw_rect(Rect2(20, -20, 6, 40), Color8(85, 85, 85))
+	draw_rect(Rect2(20, -20, 6, 40), ink, false, 2.0)
+	# wheels
+	for w in [Rect2(-24, -28, 16, 8), Rect2(4, -28, 14, 8), Rect2(-24, 20, 16, 8), Rect2(4, 20, 14, 8)]:
+		_round_rect(w, 3, ink)
+	# body
+	_round_rect(Rect2(-28, -22, 50, 44), 12, Color8(255, 140, 0), Color8(139, 69, 19), 3)
+	# roof cage and seat
+	_round_rect(Rect2(-20, -16, 28, 32), 6, Color(0, 0, 0, 0), Color8(61, 74, 82), 4)
+	_round_rect(Rect2(-18, -9, 12, 18), 4, Color8(90, 58, 30))
+	# eyes, looking where Pushy is going
+	var t := Time.get_ticks_msec() / 1000.0
+	var blink := 0.15 if fmod(t, 3.7) < 0.12 else 1.0
+	for y in [-9.0, 9.0]:
+		var eye := _ellipse(Vector2(12, y), 5.0, 6.0 * blink)
+		draw_colored_polygon(eye, Color.WHITE)
+		eye.append(eye[0])
+		draw_polyline(eye, ink, 1.5, true)
+		draw_circle(Vector2(14, y), 2.4 * blink, ink)
+	# exhaust puffs
 	if thrusting:
-		draw_line(Vector2(-24, -4), Vector2(-40 - randi()%8, -4), Color8(128, 128, 128), 4.0)
-	
-	
-	# Debug text - using ThemeDB for Godot 4.x
-	var font = ThemeDB.fallback_font
-	#draw_string(font, Vector2(-50, -40), "Speed: %.1f" % speed, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
-	#draw_string(font, Vector2(-50, -25), "Lateral: %.1f" % lateral_speed, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
-	#draw_string(font, Vector2(-50, -10), "Skidding: %s" % str(is_skidding), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
-	#draw_string(font, Vector2(-50, 5), "Skid Intensity: %.2f" % skid_intensity, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.WHITE)
+		for i in 3:
+			var k := fmod(t * 8.0 + i, 3.0)
+			var a := 0.4 - k * 0.12
+			draw_circle(Vector2(-34 - k * 10, -6 + sin(t * 12.0 + i) * 4), 4 + k * 3, Color(PushyStyle.CREAM, a))
+
+func _round_rect(r: Rect2, radius: int, fill: Color, border := Color(0, 0, 0, 0), border_w := 0) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.draw_center = fill.a > 0.0
+	sb.set_corner_radius_all(radius)
+	sb.anti_aliasing = true
+	if border_w > 0:
+		sb.border_color = border
+		sb.set_border_width_all(border_w)
+	sb.draw(get_canvas_item(), r)
+
+func _ellipse(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 20:
+		var a := TAU * i / 20.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * maxf(ry, 0.5)))
+	return pts
 
 func _process(_delta: float) -> void:
 	queue_redraw()

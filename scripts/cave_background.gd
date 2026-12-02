@@ -8,8 +8,20 @@ func _ready() -> void:
 	create_parallax_background()
 	create_ice_floor()
 
+const GROUND_TEX: Texture2D = preload("res://textures/cave_background.jpg")
+
 func _draw() -> void:
-	pass
+	# Green yard ground (as on the web page), tiled across the whole world,
+	# with a dashed cream boundary line like a painted loading yard.
+	var world := Vector2(GameConfig.SCREEN_WIDTH, GameConfig.SCREEN_HEIGHT) * scale_factor
+	var pad := 400.0
+	draw_rect(Rect2(-pad, -pad, world.x + pad * 2.0, world.y + pad * 2.0), PushyStyle.GROUND)
+	draw_texture_rect(GROUND_TEX, Rect2(-pad, -pad, world.x + pad * 2.0, world.y + pad * 2.0), true)
+	var inset := 36.0
+	var line := Color(PushyStyle.CREAM, 0.22)
+	var c := [Vector2(inset, inset), Vector2(world.x - inset, inset), Vector2(world.x - inset, world.y - inset), Vector2(inset, world.y - inset)]
+	for i in 4:
+		draw_dashed_line(c[i], c[(i + 1) % 4], line, 8.0, 48.0)
 
 func create_parallax_background() -> void:
 	var pb := ParallaxBackground.new()

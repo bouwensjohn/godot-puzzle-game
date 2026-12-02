@@ -29,6 +29,8 @@ const OUTER_THICK := 60.0
 const DOOR_GAP := 140.0
 
 const PILL_COUNT := 60
+const PILL_SLOWDOWN_FACTOR := 0.8
+const MIN_BUMPER_SPEED := 40.0
 
 var _castle_left: float
 var _castle_top: float
@@ -295,6 +297,7 @@ func _physics_process(delta: float) -> void:
 				var new_r := float(b.get("radius")) + 2.0
 				if new_r > 60.0: new_r = 60.0
 				b.set("radius", new_r)
+				_bumper_speed[i] = maxf(MIN_BUMPER_SPEED, _bumper_speed[i] * PILL_SLOWDOWN_FACTOR)
 	# Interactions with bumpers
 	for b2 in _bumpers:
 		b2.call("bounce_piece", piece)

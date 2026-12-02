@@ -53,6 +53,16 @@ func setup_responsive_ui() -> void:
 	var scale_x = GameConfig.SCALE_FACTOR_X
 	var scale_y = GameConfig.SCALE_FACTOR_Y
 	
+	# Rounded "chip" look from the web page
+	var chip := PushyStyle.box(Color(PushyStyle.TEAL_900, 0.88), 3, 40, 0, 6)
+	chip.content_margin_left = 22
+	chip.content_margin_right = 22
+	for l in [hold, stats_lbl, vels]:
+		(l as Label).add_theme_stylebox_override("normal", chip)
+		(l as Label).add_theme_font_override("font", PushyStyle.display_font)
+		(l as Label).add_theme_constant_override("shadow_offset_x", 2)
+		(l as Label).add_theme_constant_override("shadow_offset_y", 2)
+
 	# Update HoldLabel (top-left)
 	hold.position = Vector2(16 * scale_x, 16 * scale_y)
 	hold.add_theme_font_size_override("font_size", font_size)

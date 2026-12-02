@@ -25,6 +25,8 @@ var awaiting_ok := false
 var help_layer: CanvasLayer
 var help_root: Control
 var help_visible := false
+var _paused_before_help := false
+var help_shortcuts: Node
 
 # --- Player-experience additions -----------------------------------------
 var info_layer: CanvasLayer
@@ -98,7 +100,7 @@ const LEVEL_META := [
 	{
 		"location": "Industrial Zone",
 		"briefing": "Industrial Zone: route emergency power cells through the narrow service tunnels.",
-		"intro": "New: tight tunnels. Thread the narrow passages slowly to keep control.",
+		"intro": "New: red brick walls block the package too. Thread the narrow passages slowly.",
 		"intro_id": "tunnel",
 		"hints": [
 			"Slow right down before entering the narrow passages.",
@@ -133,7 +135,7 @@ const LEVEL_META := [
 	},
 	{
 		"location": "Central Hub",
-		"briefing": "Central Hub: rival loaders are active. Retrieve the package and get it outside.",
+		"briefing": "Central Hub: rival loader dogs are active. Retrieve the package and get it outside.",
 		"intro": "New: chasing bumpers. They awaken and chase your recent path \u2014 keep moving.",
 		"intro_id": "chase",
 		"hints": [
@@ -145,12 +147,12 @@ const LEVEL_META := [
 	},
 	{
 		"location": "Final Priority Delivery",
-		"briefing": "Final Priority Delivery: the last and most important shipment. Outwit the loaders and bring it home.",
-		"intro": "New: throwable pills. Bumpers chase moving pills and grow \u2014 use pills to distract them.",
+		"briefing": "Final Priority Delivery: the last and most important shipment. Outwit the loader dogs and bring it home. NEW: throwable pills.",
+		"intro": "Dogs chase moving pills, then grow and slow down when they eat them.",
 		"intro_id": "pills",
 		"hints": [
-			"Throw a pill to distract the bumpers, then grab the package.",
-			"Bumpers chase moving pills \u2014 use them to clear your path.",
+			"Throw a pill to distract the dogs, then grab the package.",
+			"Each pill a dog eats slows it down \u2014 use them to clear your path.",
 			"Unlock the goal, then make your run while they're busy."
 		],
 		"gold": 40.0, "silver": 80.0
@@ -158,6 +160,8 @@ const LEVEL_META := [
 ]
 
 func _ready() -> void:
+	get_window().focus_exited.connect(_clear_gameplay_input)
+	get_window().focus_entered.connect(_clear_gameplay_input)
 	# Initialize challenges array for future expansion
 	setup_challenges()
 	
@@ -165,6 +169,9 @@ func _ready() -> void:
 	setup_completion_timer()
 	setup_fade_overlay()
 	_ensure_info_layer()
+	help_shortcuts = preload("res://scripts/help_shortcuts.gd").new()
+	help_shortcuts.help_requested.connect(_toggle_help)
+	add_child(help_shortcuts)
 	
 	# Start with splash screen
 	show_splash_screen()
@@ -240,9 +247,11 @@ func _on_splash_finished() -> void:
 func _is_persistent(child: Node) -> bool:
 	# Overlays that must survive challenge swaps.
 	return child == challenge_completed_timer or child == fade_layer \
-		or child == info_layer or child == help_layer
+		or child == info_layer or child == help_layer or child == help_shortcuts
 
 func load_current_challenge() -> void:
+	_clear_gameplay_input()
+	current_challenge_node = null
 	# Clear any existing children (splash screen should already be freed)
 	for child in get_children():
 		if not _is_persistent(child):  # Don't free the timer or persistent overlays
@@ -253,6 +262,8 @@ func load_current_challenge() -> void:
 	
 	# Load the current challenge
 	if current_challenge_index < challenges.size():
+		# Discard keys pressed during the scene swap as well as in the old level.
+		_clear_gameplay_input()
 		var challenge = challenges[current_challenge_index]
 		print("Loading challenge ", current_challenge_index, ": ", challenge.name)
 		var game_instance = challenge.scene.instantiate()
@@ -284,6 +295,7 @@ func on_challenge_completed() -> void:
 		return  # Prevent multiple calls
 	
 	is_transitioning = true
+	_clear_gameplay_input()
 	print("Challenge completed! Starting transition...")
 	
 	if mode_two_players:
@@ -295,6 +307,8 @@ func on_challenge_completed() -> void:
 		_record_level_completion(current_challenge_index, run_elapsed)
 		run_active = false
 	
+	PushyStyle.confetti_burst(fade_layer, get_viewport().get_visible_rect().size, fade_text)
+
 	# Play triumph sound
 	var am := get_node_or_null("/root/AudioManager")
 	if am and am.has_method("triumph"):
@@ -360,7 +374,7 @@ func _on_completion_timer_timeout() -> void:
 				winner_msg = player_names[1] + " wins and gets a point\n" + String.num(p1, 2) + " seconds vs " + String.num(p0, 2) + " seconds"
 		if fade_text:
 			fade_text.text = winner_msg
-			fade_text.add_theme_color_override("font_color", Color(1,1,1))
+			fade_text.add_theme_color_override("font_color", PushyStyle.CREAM)
 		await _await_ok()
 		last_times = [-1.0, -1.0]
 		current_player_idx = 0
@@ -457,10 +471,6 @@ func _check_start_on_first_thrust() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		var code = event.keycode
-		if code == KEY_H:
-			_toggle_help()
-			get_viewport().set_input_as_handled()
-			return
 		if code == KEY_R:
 			# Observe resets to drive context-sensitive hints (challenge still
 			# handles the actual reset; we don't consume the event here).
@@ -482,6 +492,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		if idx >= 0 and idx < challenges.size():
 			jump_to_challenge(idx)
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_clear_gameplay_input()
+
+func _clear_gameplay_input() -> void:
+	# A missed key-up (e.g. from the editor preview) must not carry into a
+	# new level or resume steering after closing a menu / switching windows.
+	for action in ["ui_left", "ui_right", "ui_up", "grab", "reset"]:
+		Input.action_release(action)
+	_prev_thrust = false
+	if is_inside_tree():
+		var am := get_node_or_null("/root/AudioManager")
+		if am:
+			am.thrust(false)
+			am.skid(false)
+
 func _toggle_help() -> void:
 	if help_visible:
 		_hide_help()
@@ -493,12 +519,13 @@ func _ensure_help_layer() -> void:
 		return
 	help_layer = CanvasLayer.new()
 	help_layer.layer = 120
+	help_layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(help_layer)
 	help_root = Control.new()
 	help_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	help_layer.add_child(help_root)
 	var scrim := ColorRect.new()
-	scrim.color = Color(0, 0, 0, 0.6)
+	scrim.color = PushyStyle.SCRIM
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	help_root.add_child(scrim)
@@ -515,15 +542,13 @@ func _ensure_help_layer() -> void:
 	var title := Label.new()
 	title.text = "Help & Settings"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 64)
 	var playful_font := _playful_font()
-	if playful_font:
-		title.add_theme_font_override("font", playful_font)
+	PushyStyle.style_title(title, 64, PushyStyle.ORANGE)
 	vb.add_child(title)
 	var controls := Label.new()
 	controls.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	controls.add_theme_font_size_override("font_size", 36)
-	controls.text = "Arrows: steer (Left/Right), throttle (Up)\nSpace: grab/release piece\nR: reset challenge\n1/2: select players when prompted\n0-9: jump to challenge\nH: toggle this help"
+	controls.text = "Left/Right or A/D: steer; Up or W: throttle\nSpace: grab/release piece\nR: reset challenge\n1/2: select players when prompted\n1-9: jump to challenge\nH: toggle help; Esc: close help"
 	vb.add_child(controls)
 	var sep := HSeparator.new()
 	vb.add_child(sep)
@@ -556,6 +581,7 @@ func _ensure_help_layer() -> void:
 	mute_btn.add_theme_font_size_override("font_size", 32)
 	if playful_font:
 		mute_btn.add_theme_font_override("font", playful_font)
+	AudioManager.mute_changed.connect(mute_btn.set_pressed_no_signal)
 	mute_btn.toggled.connect(func(on):
 		var amm := get_node_or_null("/root/AudioManager")
 		if amm and amm.has_method("set_muted"):
@@ -573,15 +599,28 @@ func _ensure_help_layer() -> void:
 	close.pressed.connect(func(): _hide_help())
 
 func _show_help() -> void:
+	if help_visible:
+		return
 	_ensure_help_layer()
+	_clear_gameplay_input()
+	_paused_before_help = get_tree().paused
+	get_tree().paused = true
 	if help_root:
 		help_root.visible = true
 	help_visible = true
+	help_shortcuts.help_open = true
 
 func _hide_help() -> void:
+	if not help_visible:
+		return
+	_clear_gameplay_input()
 	if help_root:
 		help_root.visible = false
 	help_visible = false
+	help_shortcuts.help_open = false
+	get_tree().paused = _paused_before_help
+	# Sliders/buttons in the closed modal must not retain gameplay keys.
+	get_viewport().gui_release_focus()
 
 func _add_volume_row(parent: Node, font: Variant, label_text: String, default_db: float, setter: String) -> void:
 	var row := HBoxContainer.new()
@@ -630,7 +669,7 @@ func setup_fade_overlay() -> void:
 	fade_layer.layer = 100
 	add_child(fade_layer)
 	fade_rect = ColorRect.new()
-	fade_rect.color = Color(0, 0, 0, 1)
+	fade_rect.color = PushyStyle.TEAL_900
 	fade_rect.modulate = Color(1, 1, 1, 0)
 	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -657,9 +696,11 @@ func setup_fade_overlay() -> void:
 	fade_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	fade_text.set_anchors_preset(Control.PRESET_FULL_RECT)
 	fade_text.add_theme_font_size_override("font_size", 56)
-	fade_text.add_theme_color_override("font_color", Color(1, 1, 1))
-	fade_text.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	fade_text.add_theme_constant_override("outline_size", 5)
+	fade_text.add_theme_color_override("font_color", PushyStyle.CREAM)
+	fade_text.add_theme_color_override("font_outline_color", PushyStyle.INK)
+	fade_text.add_theme_constant_override("outline_size", 10)
+	fade_text.add_theme_constant_override("shadow_offset_x", 5)
+	fade_text.add_theme_constant_override("shadow_offset_y", 5)
 	var playful_font := _playful_font()
 	if playful_font:
 		fade_text.add_theme_font_override("font", playful_font)
@@ -673,7 +714,7 @@ func show_player_mode_prompt() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	selection_layer.add_child(root)
 	var scrim := ColorRect.new()
-	scrim.color = Color(0, 0, 0, 0.5)
+	scrim.color = PushyStyle.SCRIM
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(scrim)
@@ -766,7 +807,7 @@ func show_name_entry() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	selection_layer.add_child(root)
 	var scrim := ColorRect.new()
-	scrim.color = Color(0, 0, 0, 0.5)
+	scrim.color = PushyStyle.SCRIM
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(scrim)
@@ -865,7 +906,7 @@ func _reset_to_start() -> void:
 # === Player-experience: overlays, menu, hints, progression ================
 
 func _playful_font() -> Font:
-	return load("res://fonts/PlaywriteGBJ.ttf")
+	return PushyStyle.display_font
 
 func _ensure_info_layer() -> void:
 	if info_layer and is_instance_valid(info_layer):
@@ -884,13 +925,16 @@ func _ensure_info_layer() -> void:
 	briefing_panel.modulate.a = 0.0
 	briefing_panel.visible = false
 	var briefing_sb := StyleBoxFlat.new()
-	briefing_sb.bg_color = Color(0.05, 0.06, 0.09, 1.0)
+	briefing_sb.bg_color = PushyStyle.TEAL_900
 	briefing_sb.content_margin_left = 40
 	briefing_sb.content_margin_right = 40
 	briefing_sb.content_margin_top = 18
 	briefing_sb.content_margin_bottom = 24
-	briefing_sb.border_width_bottom = 4
-	briefing_sb.border_color = Color(1, 0.86, 0.45, 0.7)
+	briefing_sb.border_width_bottom = 10
+	briefing_sb.border_color = PushyStyle.ORANGE
+	briefing_sb.shadow_color = PushyStyle.INK
+	briefing_sb.shadow_size = 1
+	briefing_sb.shadow_offset = Vector2(0, 8)
 	briefing_panel.add_theme_stylebox_override("panel", briefing_sb)
 	info_layer.add_child(briefing_panel)
 	var bcenter := CenterContainer.new()
@@ -902,16 +946,16 @@ func _ensure_info_layer() -> void:
 	briefing_stats_label = Label.new()
 	briefing_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	briefing_stats_label.add_theme_font_size_override("font_size", 34)
-	briefing_stats_label.add_theme_color_override("font_color", Color(0.78, 0.88, 1.0))
-	briefing_stats_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	briefing_stats_label.add_theme_color_override("font_color", PushyStyle.TEAL_300)
+	briefing_stats_label.add_theme_color_override("font_outline_color", PushyStyle.INK)
 	briefing_stats_label.add_theme_constant_override("outline_size", 4)
 	if font: briefing_stats_label.add_theme_font_override("font", font)
 	bvb.add_child(briefing_stats_label)
 	briefing_loc_label = Label.new()
 	briefing_loc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	briefing_loc_label.add_theme_font_size_override("font_size", 56)
-	briefing_loc_label.add_theme_color_override("font_color", Color(1, 0.86, 0.45))
-	briefing_loc_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	briefing_loc_label.add_theme_color_override("font_color", PushyStyle.ORANGE)
+	briefing_loc_label.add_theme_color_override("font_outline_color", PushyStyle.INK)
 	briefing_loc_label.add_theme_constant_override("outline_size", 5)
 	if font: briefing_loc_label.add_theme_font_override("font", font)
 	bvb.add_child(briefing_loc_label)
@@ -920,10 +964,10 @@ func _ensure_info_layer() -> void:
 	briefing_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	briefing_text_label.custom_minimum_size = Vector2(1400, 0)
 	briefing_text_label.add_theme_font_size_override("font_size", 42)
-	briefing_text_label.add_theme_color_override("font_color", Color(1, 1, 1))
-	briefing_text_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	briefing_text_label.add_theme_color_override("font_color", PushyStyle.CREAM)
+	briefing_text_label.add_theme_color_override("font_outline_color", PushyStyle.INK)
 	briefing_text_label.add_theme_constant_override("outline_size", 4)
-	if font: briefing_text_label.add_theme_font_override("font", font)
+	briefing_text_label.add_theme_font_override("font", PushyStyle.body_font)
 	bvb.add_child(briefing_text_label)
 	# Bottom subtle hint label
 	hint_label = Label.new()
@@ -934,10 +978,10 @@ func _ensure_info_layer() -> void:
 	hint_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint_label.add_theme_font_size_override("font_size", 30)
-	hint_label.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
-	hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	hint_label.add_theme_color_override("font_color", PushyStyle.CREAM)
+	hint_label.add_theme_color_override("font_outline_color", PushyStyle.INK)
 	hint_label.add_theme_constant_override("outline_size", 5)
-	if font: hint_label.add_theme_font_override("font", font)
+	hint_label.add_theme_font_override("font", PushyStyle.body_font)
 	hint_label.modulate.a = 0.0
 	hint_label.visible = false
 	hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1083,7 +1127,7 @@ func _record_level_completion(idx: int, time_sec: float) -> void:
 		if medal_str != "":
 			msg += "\n" + medal_str
 		fade_text.text = msg
-		fade_text.add_theme_color_override("font_color", Color(1, 1, 1))
+		fade_text.add_theme_color_override("font_color", PushyStyle.CREAM)
 
 func _menu_button(text: String, font: Font) -> Button:
 	var b := Button.new()
@@ -1095,6 +1139,7 @@ func _menu_button(text: String, font: Font) -> Button:
 	return b
 
 func show_main_menu() -> void:
+	_clear_gameplay_input()
 	# Tear down any loaded challenge / transient layers, keep overlays.
 	if selection_layer and is_instance_valid(selection_layer):
 		selection_layer.queue_free()
@@ -1119,8 +1164,14 @@ func show_main_menu() -> void:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	menu_layer.add_child(root)
+	var art := TextureRect.new()
+	art.texture = load("res://textures/pushy_splash.jpg")
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(art)
 	var scrim := ColorRect.new()
-	scrim.color = Color(0, 0, 0, 0.6)
+	scrim.color = PushyStyle.SCRIM
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(scrim)
@@ -1134,8 +1185,7 @@ func show_main_menu() -> void:
 	var title := Label.new()
 	title.text = "Forklift Logistics Co."
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 76)
-	if font: title.add_theme_font_override("font", font)
+	PushyStyle.style_title(title, 96, PushyStyle.ORANGE)
 	vb.add_child(title)
 	var subtitle := Label.new()
 	subtitle.text = "Operator Delivery Assignments"
@@ -1162,13 +1212,13 @@ func show_main_menu() -> void:
 		show_level_select()
 	)
 	vb.add_child(ls)
-	var st := _menu_button("Settings", font)
+	var st := _menu_button("Help & Settings", font)
 	st.pressed.connect(func(): _show_help())
 	vb.add_child(st)
 	var tip := Label.new()
 	tip.text = "Press H any time for help & audio settings"
 	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tip.add_theme_font_size_override("font_size", 24)
+	tip.add_theme_font_size_override("font_size", 40)
 	if font: tip.add_theme_font_override("font", font)
 	vb.add_child(tip)
 
@@ -1202,7 +1252,7 @@ func show_level_select() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	selection_layer.add_child(root)
 	var scrim := ColorRect.new()
-	scrim.color = Color(0, 0, 0, 0.78)
+	scrim.color = PushyStyle.SCRIM
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(scrim)
@@ -1216,8 +1266,7 @@ func show_level_select() -> void:
 	var title := Label.new()
 	title.text = "Select Assignment"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 60)
-	if font: title.add_theme_font_override("font", font)
+	PushyStyle.style_title(title, 76, PushyStyle.ORANGE)
 	vb.add_child(title)
 	var grid := GridContainer.new()
 	grid.columns = 3

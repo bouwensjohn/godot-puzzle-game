@@ -3,7 +3,7 @@ extends Node2D
 @export var radius: float = 40.0
 @export var boost: float = 1.0
 @export var angle_mix: float = 0.6
-@export var color: Color = Color8(100, 100, 255, 190)
+@export var color: Color = Color8(155, 93, 229)
 @export var separation_margin: float = 12.0
 @export var velocity_smoothing: float = 0.2
 
@@ -11,9 +11,13 @@ var _prev_global_pos: Vector2 = Vector2.ZERO
 var _bumper_vel: Vector2 = Vector2.ZERO
 
 func _draw() -> void:
-	# core disk and ring for visibility
+	# purple bumper: hard shadow, ink rim, glossy highlight
+	var rim := clampf(radius * 0.12, 2.0, 5.0)
+	draw_circle(Vector2(radius * 0.12 + 3.0, radius * 0.15 + 3.0), radius, Color(0, 0, 0, 0.28))
 	draw_circle(Vector2.ZERO, radius, color)
-	draw_arc(Vector2.ZERO, radius + 3.0, 0, TAU, 48, Color8(30, 30, 30, 200), 3.0, true)
+	draw_circle(Vector2.ZERO, radius * 0.62, color.lightened(0.18))
+	draw_arc(Vector2.ZERO, radius, 0, TAU, 48, PushyStyle.INK, rim, true)
+	draw_circle(Vector2(-radius * 0.35, -radius * 0.38), radius * 0.18, Color(1, 1, 1, 0.55))
 
 func _ready() -> void:
 	_prev_global_pos = global_position

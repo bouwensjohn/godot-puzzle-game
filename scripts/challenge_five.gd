@@ -27,7 +27,7 @@ const THICK_MIN := 30.0               # min wall thickness
 const THICK_MAX := 56.0               # max wall thickness
 const OUTER_THICK := 60.0             # frame thickness
 const RNG_SEED := 31415               # change for a different layout keeping same rules
-const CH5_WALL_COLOR := Color(0.26, 0.48, 0.72, 0.4)
+const CH5_WALL_COLOR := Color8(181, 73, 59)
 
 # Maze area (centered in the world); leave margins for camera movement
 var _maze_left: float
@@ -439,6 +439,7 @@ func _spawn_vwall(wall_scene: PackedScene, grid_x: int, grid_y: int, thick: floa
 	var size := Vector2(thick, CELL_SIZE + 0.001) # +eps to avoid visual seams
 	w.set("size", size)
 	w.set("color", CH5_WALL_COLOR)
+	w.get_node("WallVisual").set("pattern", "Bricks")
 	var x := _maze_left + grid_x * CELL_SIZE
 	var y := _maze_top + (grid_y + 0.5) * CELL_SIZE
 	w.global_position = Vector2(x, y)
@@ -450,6 +451,7 @@ func _spawn_hwall(wall_scene: PackedScene, grid_x: int, grid_y: int, thick: floa
 	var size := Vector2(CELL_SIZE + 0.001, thick)
 	w.set("size", size)
 	w.set("color", CH5_WALL_COLOR)
+	w.get_node("WallVisual").set("pattern", "Bricks")
 	var x := _maze_left + (grid_x + 0.5) * CELL_SIZE
 	var y := _maze_top + grid_y * CELL_SIZE
 	w.global_position = Vector2(x, y)

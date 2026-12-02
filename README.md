@@ -16,7 +16,22 @@ This is a scaffold to port the HTML/JS prototype into Godot 4.x.
 4) AutoLoad (Singletons):
    - Add `scripts/save_manager.gd` as name `SaveManager` (Enabled).
    - Optionally add `scripts/audio_manager.gd` as name `AudioManager`.
-5) Set `scenes/Main.tscn` as the Main Scene.
+5) Set `scenes/GameManager.tscn` as the Main Scene.
+
+### Playing without the editor toolbar
+
+In Godot's **Game** view, disable **Embed Game on Next Play** in the embedding
+options (or choose **Disabled**). If the editor is already open, change this
+option there too so its cached preference is updated. This runs the game in its own window without
+the editor's Input / 2D / 3D debugging controls.
+
+Press **H** to open **Help & Settings**, including the audio and mute controls.
+Help pauses gameplay and the run timer; close it with **Close**, **H**, or
+**Esc**. Steering and throttle input are cleared between levels, when changing
+application focus, and when opening or closing help.
+
+Run the input, level transition, and menu checks with:
+`godot --headless --path . --script res://test_game_flow.gd`
 
 ## Files
 - scenes/Main.tscn: Root scene that spawns Forklift, Piece, Slot, HUD.
@@ -54,6 +69,3 @@ HUD shows velocity, hold state, and save stats (attempts, completed, best time).
 - Add Cheer volume slider in Help modal. Let players control the "triumph" sound volume independently using the `scripts/audio_manager.gd` and add an HBox row labeled "Cheer" with an `HSlider` (range `-40..0 dB`, step `1`). Initialize with `AudioManager. Show current value label (e.g., `-12 dB`).
 
 - Persist volume settings inHelp modal (e.g., via a SaveManager) so they’re retained between sessions. store numeric volume fields in `user://save.json`
-
-- Pause gameplay while Help is open (get_tree().paused = true/false).Closing the modal resumes gameplay seamlessly.
-

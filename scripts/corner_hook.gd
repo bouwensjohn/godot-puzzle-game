@@ -4,7 +4,7 @@ signal triggered_signal
 
 @export var arm_len: float = 100.0
 @export var angle: float = PI
-@export var color: Color = Color8(200, 180, 60)
+@export var color: Color = Color8(234, 138, 37)
 
 var triggered: bool = false
 @export var rotation_duration: float = 0.6
@@ -30,9 +30,14 @@ func _draw() -> void:
 	var a2 := angle - PI
 	var arm1_end := Vector2(arm_len, 0).rotated(a1)
 	var arm2_end := Vector2(arm_len, 0).rotated(a2)
-	draw_line(Vector2.ZERO, arm1_end, color, 6.0)
-	draw_line(Vector2.ZERO, arm2_end, color, 6.0)
-	draw_circle(Vector2.ZERO, 8.0, Color8(200,120,40))
+	for end in [arm1_end, arm2_end]:
+		draw_line(Vector2.ZERO, end, PushyStyle.INK, 12.0)
+		draw_circle(end, 6.0, PushyStyle.INK)
+	for end in [arm1_end, arm2_end]:
+		draw_line(Vector2.ZERO, end, color, 6.0)
+		draw_circle(end, 3.0, color)
+	draw_circle(Vector2.ZERO, 11.0, PushyStyle.INK)
+	draw_circle(Vector2.ZERO, 7.0, PushyStyle.CREAM)
 
 func _process(delta: float) -> void:
 	if rotating:

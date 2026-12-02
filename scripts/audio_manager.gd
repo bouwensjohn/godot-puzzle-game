@@ -1,5 +1,7 @@
 extends Node
 
+signal mute_changed(muted: bool)
+
 var _click: AudioStreamPlayer
 var _release: AudioStreamPlayer
 var _engine: AudioStreamPlayer
@@ -360,6 +362,7 @@ func set_muted(m: bool) -> void:
 	muted = m
 	_apply_master()
 	_persist_audio("muted", m)
+	mute_changed.emit(m)
 
 func is_muted() -> bool:
 	return muted
